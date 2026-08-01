@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "model_set_size": 5,
+  "arrival": {"distribution": "poisson", "duration_seconds": 60.0, "rps_per_model": 1.0, "seed": 8916},
+  "runtime": {"squad_kernels": 100, "be_only_kernels": 100, "hp_policy": "binding", "hp_u_quantum_us": 2000, "be_u_quantum_us": 500, "max_hp_squads": 4, "max_per_model_nsp_slowdown": 1.1},
+  "models": [
+    {"client_id": 0, "display_name": "MV2", "model_id": "mobilenet_v2_bs4", "role": "BE", "restricted_sms": [8, 16, 32, 64]},
+    {"client_id": 1, "display_name": "R101", "model_id": "resnet101_bs4", "role": "BE", "restricted_sms": [8, 16, 32, 64]},
+    {"client_id": 2, "display_name": "BERT", "model_id": "bert_base_qa_bs4_seq384", "role": "BE", "restricted_sms": [8, 16, 32, 64]},
+    {"client_id": 3, "display_name": "D121", "model_id": "densenet121_bs4", "role": "BE", "restricted_sms": [8, 16, 32, 64]},
+    {"client_id": 4, "display_name": "R50", "model_id": "resnet50_bs4", "role": "HP", "restricted_sms": [8, 16, 32, 64]}
+  ]
+}

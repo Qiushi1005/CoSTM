@@ -1,0 +1,14 @@
+/.cache/
+/.venv/
+/build/
+/results/
+/data/local/
+*.egg-info/
+*.o
+*.so
+*.py[cod]
+__pycache__/
+.pytest_cache/
+.coverage
+*.prof
+*.trace

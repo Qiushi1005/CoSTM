@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "hardware": {"logical_servers": 8, "gpus_per_server": 1, "architecture": "sm_89", "physical_sms_per_gpu": 128, "memory_mb_per_gpu": 24564},
+  "workload": {"duration_seconds": 60.0, "load_tiers": [0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0], "default_load_tier": 0.6, "default_network_total_ms": 5.0, "core_to_extended_weight": "2:1", "models_per_ingress": [9, 12]},
+  "placement": {"models_per_server": [7, 8], "core_replicas": 5, "extended_replicas": 3},
+  "profiling": {"candidate_sms": [4, 8, 12, 16, 24, 32, 48, 54, 64, 72, 80, 96, 128], "resident_contexts_per_model": [3, 5], "selection_service_budget_fraction": 0.8},
+  "slo": {"rule": "max(10 ms, 2 x isolated-full-GPU P99)"},
+  "algorithms": ["costm", "inss_adapted", "jellyfish_adapted", "jsas_mtmgs_adapted"]
+}

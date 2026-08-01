@@ -1,0 +1,92 @@
+{
+  "compiler": {
+    "target": "cuda -arch=sm_70",
+    "tvm_version": "0.20.0"
+  },
+  "entries": [
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 0,
+      "symbol": "fused_conv2d1_add_maximum_minimum",
+      "tuned": {
+        "path": "fused_conv2d1_add_maximum_minimum/tuned.json",
+        "sha256": "f3e072835b47b234b3b56f31284db80c3e15a29fbf575b5f9367cdbc37fafb9f"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d1_add_maximum_minimum/unscheduled.json",
+        "sha256": "52bb7e821a8df9f2d7abae0ae667da2bc3cf97e896368b27e94d60450e9fa45d"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 1,
+      "symbol": "fused_conv2d21_add16_maximum8_minimum8",
+      "tuned": {
+        "path": "fused_conv2d21_add16_maximum8_minimum8/tuned.json",
+        "sha256": "ee8580a871496dfdb2a15b71607b303f3303b44f13756e8137f10faaf34c2ef7"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d21_add16_maximum8_minimum8/unscheduled.json",
+        "sha256": "562411851464dff7ea57136dd8e751599dce5af3a8f62ad704f6f3baeb617882"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 2,
+      "symbol": "fused_conv2d4_add3_maximum2_minimum2",
+      "tuned": {
+        "path": "fused_conv2d4_add3_maximum2_minimum2/tuned.json",
+        "sha256": "bc0f3d4201f5d0d110d8097d6b204eeb12092288cb4706c4c256974bfa60ae42"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d4_add3_maximum2_minimum2/unscheduled.json",
+        "sha256": "4c0701f5e4e30bab03b94f192187059f66a3fc4c19dd186b9d5b8e2afdb37c79"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 3,
+      "symbol": "fused_conv2d7_add5_maximum3_minimum3",
+      "tuned": {
+        "path": "fused_conv2d7_add5_maximum3_minimum3/tuned.json",
+        "sha256": "6a4257cb9fdfc1000b5737cd9a2994d2a6b70e812c5778edaccd7f6f197862a2"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d7_add5_maximum3_minimum3/unscheduled.json",
+        "sha256": "a6623d646b7e102e9150e3ddee54b1523093535199a8eba623c046d823e55c13"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 4,
+      "symbol": "fused_conv2d12_add9_maximum5_minimum5",
+      "tuned": {
+        "path": "fused_conv2d12_add9_maximum5_minimum5/tuned.json",
+        "sha256": "707f795d384eb6cca8bd41711eb5d417bb85bd47774d2607f23e1567bab00449"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d12_add9_maximum5_minimum5/unscheduled.json",
+        "sha256": "348d7ca76d8a349a071d8ce55ef0554292b6a8f39f7303d85bb23743ac397094"
+      }
+    }
+  ],
+  "models": [
+    {
+      "architecture": "mobilenet_v2",
+      "batch": 4,
+      "detached_parameter_count": 106,
+      "dtype": "float32",
+      "id": "mobilenet_v2_bs4",
+      "input_shape": [
+        4,
+        3,
+        224,
+        224
+      ],
+      "onnx_sha256": "85decb7127959980b8a9e7ea27fa2ef1025bb5c3b4138ffc5e81f6d8b9630f0f",
+      "weights_sha256": "1bd0f29f8a2f8effc4d8bd4f1736501b922c57998789f6ebc040d7c9fe796738"
+    }
+  ],
+  "schedule_set_sha256": "6b43bc42ca5d91aaf9a682a8ddfd86ee1f048ceb065fc8e64e07ad31030534c9",
+  "schema_version": 2
+}

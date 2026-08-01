@@ -1,0 +1,120 @@
+{
+  "compiler": {
+    "target": "cuda -arch=sm_70",
+    "tvm_version": "0.20.0"
+  },
+  "entries": [
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 0,
+      "symbol": "fused_conv2d16_add9_relu7",
+      "tuned": {
+        "path": "fused_conv2d16_add9_relu7/tuned.json",
+        "sha256": "f7290ef70a3ab65d50318332c2a335a8d3a87a09b5e1a78ad7d4f184dc62be06"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d16_add9_relu7/unscheduled.json",
+        "sha256": "51c37e4dafcf45a8afd1a1b6b3cd3e835e6e64189fc463cfc00681f7d0491da0"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 1,
+      "symbol": "fused_conv2d22_add13_relu10",
+      "tuned": {
+        "path": "fused_conv2d22_add13_relu10/tuned.json",
+        "sha256": "0b149a6fbab4ffb7775c53a4fc09c816349c1136688c3e532bf36f26dcfcabc3"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d22_add13_relu10/unscheduled.json",
+        "sha256": "d402c26de5dcb4f1baa53746cd3f98e6503f0d3a4bddcdf39a353f13eb7b0d51"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 2,
+      "symbol": "fused_conv2d10_add5_relu4",
+      "tuned": {
+        "path": "fused_conv2d10_add5_relu4/tuned.json",
+        "sha256": "305dd8fe11931eb1d4c0291e3e1e275b937e3d14d2d4d3b6b95d67eecaf59620"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d10_add5_relu4/unscheduled.json",
+        "sha256": "c83179881ce1785cd6547c31454d8363183e5b751be6b8ddb022ff3b7b538e6a"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 3,
+      "symbol": "fused_conv2d18_add13_relu10",
+      "tuned": {
+        "path": "fused_conv2d18_add13_relu10/tuned.json",
+        "sha256": "6694acb73fd8a83f16f90fa074f2500e67d3d67139074e19c5215a8245ff3cee"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d18_add13_relu10/unscheduled.json",
+        "sha256": "3565dcaaea19185a6e47aa84cf6f8f4f36399f238d8779a62693461b2a396f3a"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 4,
+      "symbol": "fused_conv2d2_add1_relu1",
+      "tuned": {
+        "path": "fused_conv2d2_add1_relu1/tuned.json",
+        "sha256": "fa1156ad89ae98cadecc9ccb757dad9a023f2fe518c26d27cc11c225a494f7e9"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d2_add1_relu1/unscheduled.json",
+        "sha256": "8dfc053dbcfa68a5577a41a0041813683653ed7fa9bf8d0361ee18084e12f08a"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 5,
+      "symbol": "fused_conv2d15_add9_relu7",
+      "tuned": {
+        "path": "fused_conv2d15_add9_relu7/tuned.json",
+        "sha256": "13dabc1c806ad59c727e7141fdc8bf18b89b2b770dd54ff94f8e32121d0d037d"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d15_add9_relu7/unscheduled.json",
+        "sha256": "6f3580cd0339857ca830d5f034cd64b29570ae99ce3a06740f3263f6ed804f2a"
+      }
+    }
+  ],
+  "models": [
+    {
+      "architecture": "resnet101",
+      "batch": 4,
+      "detached_parameter_count": 210,
+      "dtype": "float32",
+      "id": "resnet101_bs4",
+      "input_shape": [
+        4,
+        3,
+        224,
+        224
+      ],
+      "onnx_sha256": "b5045bd07ef3143805a5e7a91f047f6ef2aaae2a358684e632116a08b9f0dc0b",
+      "weights_sha256": "71d0049c2176d0c5d4feee3ff4252a95f822e377a6da9438b43024fec17e3526"
+    },
+    {
+      "architecture": "resnet50",
+      "batch": 4,
+      "detached_parameter_count": 108,
+      "dtype": "float32",
+      "id": "resnet50_bs4",
+      "input_shape": [
+        4,
+        3,
+        224,
+        224
+      ],
+      "onnx_sha256": "f31f134e5238f9beb783dcccef0b8a186ad049404215d3adcccf8cdeee1d9219",
+      "weights_sha256": "1a70ee2e9130d080af5d7aecdd19f81a3ff573848e131990374e22f1ba4d02f9"
+    }
+  ],
+  "schedule_set_sha256": "5793ffb2d1c77c81d3f933398da5c4deaea0997a7fa9fd0078d93a663330c1a7",
+  "schema_version": 2
+}

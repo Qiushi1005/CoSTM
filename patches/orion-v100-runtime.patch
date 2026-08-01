@@ -1,0 +1,1621 @@
+--- a/README.md
++++ b/README.md
+@@ -69,7 +69,7 @@
+ This is an example of running the 'launch_jobs.py' script with only one client using a config found [here](benchmarking/config.json):
+ 
+ ```bash
+-LD_PRELOAD=/root/orion/src/cuda_capture/libinttemp.so:/usr/local/lib/python3.10/dist-packages/torch/lib/../../nvidia/cudnn/lib/libcudnn.so.9:/usr/local/lib/python3.10/dist-packages/torch/lib/../../nvidia/cublas/lib/libcublasLt.so.12:/usr/local/lib/python3.10/dist-packages/torch/lib/../../nvidia/cublas/lib/libcublas.so.12 python3 benchmarking/launch_jobs.py --algo orion --config_file benchmarking/config.json
++LD_PRELOAD="$COSTM_ORION_CAPTURE_LIB" python3 benchmarking/launch_jobs.py --algo orion --config_file benchmarking/config.json
+ ```
+ 
+ 
+--- a/benchmarking/config.json
++++ b/benchmarking/config.json
+@@ -1,8 +1,8 @@
+ [
+     {
+ 		"arch": "resnet50",
+-		"kernel_file": "/root/orion/benchmarking/model_kernels/h100/resnet50_4_fwd",
+-        "num_kernels": 174,
++		"kernel_file": "benchmarking/model_kernels/v100/resnet50_4_fwd",
++        "num_kernels": 175,
+         "num_iters": 1000,
+ 		"args": {
+ 			"model_name": "resnet50",
+@@ -13,4 +13,4 @@
+ 			"train": false
+ 		}
+ 	}
+-]
+\ No newline at end of file
++]
+--- a/benchmarking/multi_client_example.json
++++ b/benchmarking/multi_client_example.json
+@@ -1,7 +1,7 @@
+ [
+ 	{
+ 		"arch": "resnet50",
+-		"kernel_file": "/root/orion/artifact_evaluation/example/resnet50_4_fwd",
++		"kernel_file": "benchmarking/model_kernels/v100/resnet50_4_fwd",
+         "num_kernels": 175,
+         "num_iters": 20000,
+ 		"args": {
+@@ -15,7 +15,7 @@
+ 	},
+ 	{
+ 		"arch": "resnet50",
+-		"kernel_file": "/root/orion/artifact_evaluation/example/resnet50_4_fwd",
++		"kernel_file": "benchmarking/model_kernels/v100/resnet50_4_fwd",
+         "num_kernels": 175,
+         "num_iters": 20000,
+ 		"args": {
+@@ -29,7 +29,7 @@
+ 	},
+ 	{
+ 		"arch": "resnet50",
+-		"kernel_file": "/root/orion/artifact_evaluation/example/resnet50_4_fwd",
++		"kernel_file": "benchmarking/model_kernels/v100/resnet50_4_fwd",
+         "num_kernels": 175,
+         "num_iters": 20000,
+ 		"args": {
+@@ -43,7 +43,7 @@
+ 	},
+ 	{
+ 		"arch": "resnet50",
+-		"kernel_file": "/root/orion/artifact_evaluation/example/resnet50_4_fwd",
++		"kernel_file": "benchmarking/model_kernels/v100/resnet50_4_fwd",
+         "num_kernels": 175,
+         "num_iters": 20000,
+ 		"args": {
+@@ -57,7 +57,7 @@
+ 	},
+ 	{
+ 		"arch": "resnet50",
+-		"kernel_file": "/root/orion/artifact_evaluation/example/resnet50_4_fwd",
++		"kernel_file": "benchmarking/model_kernels/v100/resnet50_4_fwd",
+         "num_kernels": 175,
+         "num_iters": 2000,
+ 		"args": {
+--- a/benchmarking/benchmark_suite/train_imagenet.py
++++ b/benchmarking/benchmark_suite/train_imagenet.py
+@@ -53,9 +53,10 @@
+     backend_lib.get_stream_ptr.restype = c_void_p
+     stream_id = backend_lib.get_stream_ptr(idx)
+     print("Setting stream to ", stream_id)
+-    new_stream = torch.cuda.get_stream_from_external(
+-        stream_id
+-    )
++    if hasattr(torch.cuda, "get_stream_from_external"):
++        new_stream = torch.cuda.get_stream_from_external(stream_id)
++    else:
++        new_stream = torch.cuda.ExternalStream(stream_id, device=0)
+     torch.cuda.set_stream(new_stream)
+ 
+ 
+@@ -71,12 +72,24 @@
+     barriers,
+     client_barrier,
+     tid,
+-    input_file=''
++    input_file='',
++    role='unspecified'
+ ):
+ 
+     seed_everything(42)
+     print(model_name, batchsize, local_rank, barriers, tid)
+-    backend_lib = cdll.LoadLibrary(os.path.expanduser('~') + "/orion/src/cuda_capture/libinttemp.so")
++    capture_path = os.environ.get("COSTM_ORION_CAPTURE_LIB")
++    if not capture_path:
++        raise RuntimeError("COSTM_ORION_CAPTURE_LIB is required")
++    backend_lib = cdll.LoadLibrary(capture_path)
++    backend_lib.block.argtypes = [c_int]
++    backend_lib.block.restype = None
++    backend_lib.stop.argtypes = []
++    backend_lib.stop.restype = c_bool
++    backend_lib.get_stream_ptr.argtypes = [c_int]
++    backend_lib.get_stream_ptr.restype = c_void_p
++    backend_lib.costm_capture_set_bypass.argtypes = [c_bool]
++    backend_lib.costm_capture_set_bypass.restype = None
+     if rps > 0 and input_file=='':
+         if uniform:
+             sleep_times = [1/rps]*num_iters
+@@ -125,6 +138,8 @@
+ 
+     if True:
+         timings=[]
++        request_rows=[]
++        output_shape=None
+         for i in range(1):
+             print("Start epoch: ", i)
+ 
+@@ -137,19 +152,32 @@
+                     print(f"Client {tid}, submit!, batch_idx is {batch_idx}")
+                     gpu_data, gpu_target = batch[0].to(local_rank), batch[1].to(local_rank)
+                     optimizer.zero_grad()
++                    submit_time = time.time()
+                     output = model(gpu_data)
+                     loss = criterion(output, gpu_target)
+                     loss.backward()
+                     optimizer.step()
+                     block(backend_lib, batch_idx)
+-                    iter_time = time.time()-start_iter
++                    complete_time = time.time()
++                    iter_time = complete_time-start_iter
+                     timings.append(iter_time)
++                    output_shape = list(output.shape)
++                    request_rows.append({
++                        'client': tid,
++                        'role': role,
++                        'request_id': batch_idx,
++                        'submit': submit_time,
++                        'complete': complete_time,
++                        'latency_ms': (complete_time-submit_time)*1000,
++                        'warmup': batch_idx < 10,
++                    })
+                     #print(f"Client {tid} finished! Wait! It took {timings[batch_idx]}")
+                     batch_idx, batch = next(train_iter)
+                     if (batch_idx == 1): # for backward
+                         barriers[0].wait()
+                     if batch_idx == 10: # for warmup
+                         barriers[0].wait()
++                        barriers[0].wait()
+                         start = time.time()
+                     if check_stop(backend_lib):
+                         print("---- STOP!")
+@@ -162,10 +190,22 @@
+                             if (cur_time >= next_startup):
+                                 #print(f"Client {tid}, submit!, batch_idx is {batch_idx}")
+                                 gpu_data = batch[0].to(local_rank)
++                                submit_time = time.time()
+                                 output = model(gpu_data)
+                                 block(backend_lib, batch_idx)
+-                                req_time = time.time()-next_startup
++                                complete_time = time.time()
++                                req_time = complete_time-next_startup
+                                 timings.append(req_time)
++                                output_shape = list(output.shape)
++                                request_rows.append({
++                                    'client': tid,
++                                    'role': role,
++                                    'request_id': batch_idx,
++                                    'submit': submit_time,
++                                    'complete': complete_time,
++                                    'latency_ms': (complete_time-submit_time)*1000,
++                                    'warmup': batch_idx < 10,
++                                })
+                                 #print(f"Client {tid} finished! Wait! It took {req_time}")
+                                 if batch_idx>=10:
+                                     next_startup += sleep_times[batch_idx]
+@@ -176,6 +216,7 @@
+                                     barriers[0].wait()
+                                     # hp starts after
+                                     if (batch_idx==10):
++                                        barriers[0].wait()
+                                         next_startup = time.time()
+                                         start = time.time()
+                                 dur = next_startup-time.time()
+@@ -198,6 +239,16 @@
+ 
+         print(f"Client {tid} at barrier!")
+         barriers[0].wait()
++        backend_lib.costm_capture_set_bypass(True)
++        output_cpu = output.detach().float().cpu()
++        correctness = {
++            'passed': bool(torch.isfinite(output_cpu).all().item())
++                and list(output_cpu.shape) == [batchsize, 1000],
++            'finite': bool(torch.isfinite(output_cpu).all().item()),
++            'checksum': float(output_cpu.sum().item()),
++            'mean': float(output_cpu.mean().item()),
++            'shape': list(output_cpu.shape),
++        }
+         total_time = time.time() - start
+ 
+         timings = timings[10:]
+@@ -218,7 +269,21 @@
+             data = {
+                 'throughput': (batch_idx-10)/total_time
+             }
+-        with open(f'client_{tid}.json', 'w') as f:
++        result_dir = os.environ.get('COSTM_RESULT_DIR')
++        if not result_dir:
++            raise RuntimeError('COSTM_RESULT_DIR is required')
++        os.makedirs(result_dir, exist_ok=True)
++        data.update({
++            'client': tid,
++            'role': role,
++            'completed_requests': len(request_rows),
++            'output_shape': output_shape,
++            'correctness': correctness,
++        })
++        with open(os.path.join(result_dir, f'client_{tid}.json'), 'w') as f:
+             json.dump(data, f)
++        with open(os.path.join(result_dir, f'requests_client_{tid}.jsonl'), 'w') as f:
++            for row in request_rows:
++                f.write(json.dumps(row, sort_keys=True) + '\n')
+ 
+         print("Finished! Ready to join!")
+--- a/benchmarking/launch_jobs.py
++++ b/benchmarking/launch_jobs.py
+@@ -5,27 +5,29 @@
+ from ctypes import *
+ import os
+ import sys
+-from torchvision import models
++import traceback
+ import torch
+ 
+-home_directory = os.path.expanduser( '~' )
+-sys.path.append(f"{home_directory}/DeepLearningExamples/PyTorch/LanguageModeling/Transformer-XL/pytorch")
+-sys.path.append(f"{home_directory}/DeepLearningExamples/PyTorch/LanguageModeling/Transformer-XL/pytorch/utils")
+-from benchmark_suite.transformer_trainer import transformer_loop
+-sys.path.append(f"{home_directory}/DeepLearningExamples/PyTorch/LanguageModeling/BERT")
+-from bert_trainer import bert_loop
+-
+-from benchmark_suite.train_imagenet import imagenet_loop
+-
+ from src.scheduler_frontend import PyScheduler
+ 
+-function_dict = {
+-    "resnet50": imagenet_loop,
+-    "resnet101": imagenet_loop,
+-    "mobilenet_v2": imagenet_loop,
+-    "bert": bert_loop,
+-    "transformer": transformer_loop,
+-}
++VISION_ARCHES = {
++    "bert_base_qa",
++    "densenet121",
++    "efficientnet_b0",
++    "mobilenet_v2",
++    "resnet50",
++    "resnet101",
++    "shufflenet_v2_x1_0",
++    "squeezenet1_1",
++    "vgg16",
++    "yolov5s",
++}
++
++def resolve_workload(arch):
++    if arch not in VISION_ARCHES:
++        raise ValueError(f"unsupported CoSTM workload: {arch}")
++    from benchmark_suite.train_imagenet import imagenet_loop
++    return imagenet_loop
+ 
+ def seed_everything(seed: int):
+     import random, os
+@@ -40,23 +31,36 @@
+ def launch_jobs(config_dict_list, input_args, run_eval):
+ 
+     seed_everything(42)
++    def fail_fast_thread(args):
++        print(f"CoSTM thread failed: {args.thread.name}", file=sys.stderr)
++        traceback.print_exception(
++            args.exc_type, args.exc_value, args.exc_traceback, file=sys.stderr
++        )
++        sys.stderr.flush()
++        os._exit(70)
++
++    threading.excepthook = fail_fast_thread
++    result_dir = os.environ.get("COSTM_RESULT_DIR")
++    if not result_dir:
++        raise RuntimeError("COSTM_RESULT_DIR is required")
++    os.makedirs(result_dir, exist_ok=True)
+ 
+     print(config_dict_list)
+     num_clients = len(config_dict_list)
+     print(num_clients)
+ 
+-    s = torch.cuda.Stream()
+-
+     # init
+ 
+     num_barriers = num_clients+1
+     barriers = [threading.Barrier(num_barriers) for i in range(num_clients)]
+     client_barrier = threading.Barrier(num_clients)
+-    home_directory = os.path.expanduser( '~' )
+     if run_eval:
+-        sched_lib = cdll.LoadLibrary(home_directory + "/orion/src/scheduler/scheduler_eval.so")
++        scheduler_path = os.environ.get("COSTM_ORION_SCHEDULER_LIB")
++        if not scheduler_path:
++            raise RuntimeError("COSTM_ORION_SCHEDULER_LIB is required")
++        sched_lib = cdll.LoadLibrary(scheduler_path)
+     else:
+-        sched_lib = cdll.LoadLibrary(home_directory + "/orion/src/scheduler/scheduler.so")
++        raise RuntimeError("CoSTM supports only the evaluated scheduler path")
+     py_scheduler = PyScheduler(sched_lib, num_clients)
+ 
+     print(torch.__version__)
+@@ -72,8 +76,8 @@
+     tids = []
+     threads = []
+     for i, config_dict in enumerate(config_dict_list):
+-        func = function_dict[config_dict['arch']]
+-        model_args = config_dict['args']
++        func = resolve_workload(config_dict['arch'])
++        model_args = dict(config_dict['args'])
+         model_args.update({"num_iters":num_iters[i], "local_rank": 0, "barriers": barriers, "client_barrier": client_barrier, "tid": i})
+ 
+         thread = threading.Thread(target=func, kwargs=model_args)
+@@ -115,6 +119,15 @@
+     sched_thread.join()
+     print("sched joined!")
+ 
++    counters = py_scheduler.counters()
++    counters["scope"] = "post_warmup_measurement"
++    counters["warmup_reset"] = True
++    with open(os.path.join(result_dir, "orion_counters.json"), "w") as handle:
++        json.dump(counters, handle, indent=2, sort_keys=True)
++        handle.write("\n")
++    if counters["version"] != 2 or any(counters[name] <= 0 for name in ("enqueue", "dequeue", "launch", "compute")):
++        raise RuntimeError(f"invalid Orion counters: {counters}")
++
+     print("--------- all threads joined!")
+ 
+ if __name__ == "__main__":
+--- a/src/cuda_capture/intercept_cublas.cpp
++++ b/src/cuda_capture/intercept_cublas.cpp
+@@ -34,6 +34,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cublasSgemm_v2, handle is %p, index %d, m is %d, n is %d, k is %d\n", func_indexes[idx], handle, idx, m, n, k);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -89,6 +90,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cublasSgemm, handle is %p, index %d, m is %d, n is %d, k is %d\n", func_indexes[idx], handle, idx, m, n, k);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -163,6 +165,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		//DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cublasLtMatmul, handle is %p, index %d\n", func_indexes[idx], lightHandle, idx);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -238,6 +241,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cublasSgemmStridedBatched, handle is %p\n", func_indexes[idx], handle);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+--- a/src/cuda_capture/intercept_cudnn.cpp
++++ b/src/cuda_capture/intercept_cudnn.cpp
+@@ -27,6 +27,7 @@
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH-%d]-[%d] Caught cudnnBackendExecute, CUDNN handle is %p\n", idx, func_indexes[idx], handle, idx);
+ 
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -82,6 +83,7 @@
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH-%d]-[%d] Caught cudnnConvolutionForward, CUDNN handle is %p\n", idx, func_indexes[idx], handle, idx);
+ 
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -155,6 +157,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH-%d]-[%d] Caught cudnnBatchNormalizationForwardTrainingEx, handle is %p\n", idx, func_indexes[idx], handle);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 
+ 		pthread_mutex_unlock(mutexes[idx]);
+@@ -211,6 +214,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cudnnBatchNormalizationForwardInference, handle is %p, index is %d\n", func_indexes[idx], handle, idx);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 
+ 		pthread_mutex_unlock(mutexes[idx]);
+@@ -277,6 +281,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cudnnRNNForwardInference, handle is %p, index is %d\n", func_indexes[idx], handle, idx);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -367,6 +372,7 @@
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cudnnRNNForwardTraining, handle is %p, index is %d\n", func_indexes[idx], handle, idx);
+ 
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -469,6 +475,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cudnnBatchNormalizationBackwardEx!Index is %d\n", func_indexes[idx], idx);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -571,6 +578,7 @@
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cudnnConvolutionBackwardData!Index is %d\n", func_indexes[idx], idx);
+ 
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+@@ -650,6 +658,7 @@
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		DEBUG_PRINT("[INTERCEPTER-CATCH]-[%d] Caught cudnnConvolutionBackwardFilter!Index is %d\n", func_indexes[idx], idx);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+--- a/src/cuda_capture/intercept_temp.cpp
++++ b/src/cuda_capture/intercept_temp.cpp
+@@ -12,6 +12,8 @@
+ 
+ int* func_indexes;
+ int* num_total_clients;
++unsigned long long costm_capture_enqueue_count = 0;
++thread_local bool costm_capture_bypass = false;
+ 
+ volatile bool** client_request_status;
+ volatile bool* client_stop;
+@@ -127,6 +129,18 @@
+ }
+ 
+ extern "C" {
++	unsigned long long costm_capture_get_enqueue_count() {
++		return __atomic_load_n(&costm_capture_enqueue_count, __ATOMIC_RELAXED);
++	}
++
++	void costm_capture_reset_counters() {
++		__atomic_store_n(&costm_capture_enqueue_count, 0, __ATOMIC_RELAXED);
++	}
++
++	void costm_capture_set_bypass(bool enabled) {
++		costm_capture_bypass = enabled;
++	}
++
+ 	void block(int it) {
+ 		int idx = get_idx();
+ 		assert (idx >= 0);
+@@ -180,6 +194,7 @@
+ 
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+ 		// wait for mem to be allocated
+@@ -240,6 +255,7 @@
+ 
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+ 	}
+@@ -279,6 +295,7 @@
+ 
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+ 		// wait for memcpy to finish
+@@ -325,6 +342,7 @@
+ 
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+ 		// although async, wait for debugging purposes
+@@ -351,7 +369,7 @@
+ 
+ 	if (memset_func == NULL) {
+ 		*(void **)(&memset_func) = dlsym (RTLD_NEXT, "cudaMemset");
+-		assert (memset_async_func != NULL);
++		assert (memset_func != NULL);
+ 	}
+ 
+ 	if (idx < *num_total_clients) {
+@@ -366,6 +384,7 @@
+ 
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+ 		// although async, wait for debugging purposes
+@@ -408,6 +427,7 @@
+ 
+ 		pthread_mutex_lock(mutexes[idx]);
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		pthread_mutex_unlock(mutexes[idx]);
+ 
+ 		// although async, wait for debugging purposes
+@@ -453,6 +473,7 @@
+ 		new_func_data.krecord = new_kernel_record;
+ 		func_record new_record = {KERNEL_RECORD, new_func_data};
+ 		kqueues[idx]->push(new_record);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
+ 		func_indexes[idx] += 1;
+ 
+ 		pthread_mutex_unlock(mutexes[idx]);
+--- a/src/cuda_capture/intercept_temp.h
++++ b/src/cuda_capture/intercept_temp.h
+@@ -771,6 +771,8 @@
+ 
+ extern int *func_indexes;
+ extern int *num_total_clients;
++extern unsigned long long costm_capture_enqueue_count;
++extern thread_local bool costm_capture_bypass;
+ 
+ extern volatile bool **client_request_status;
+ extern volatile bool *client_stop;
+@@ -876,4 +878,4 @@
+ 		printf("Error %d, %s\n", err, cudaGetErrorString(err));
+ 	}
+ 	assert(err == cudaSuccess);
+-}
+\ No newline at end of file
++}
+--- a/src/cuda_capture/utils_interc.cpp
++++ b/src/cuda_capture/utils_interc.cpp
+@@ -1,6 +1,8 @@
+ #include "intercept_temp.h"
+ 
+ int get_idx() {
++	if (costm_capture_bypass && num_total_clients != NULL)
++		return *num_total_clients;
+ 
+ 	// Each client thread has a unique ID in the scheduler.
+ 	// Based on the thread id that is captured, find the proper index
+@@ -44,10 +46,29 @@
+ 			offset = 4;
+ 		}
+ 		if (idx > -1 && !affinity_set[idx]) {
++			cpu_set_t allowed;
++			CPU_ZERO(&allowed);
++			int result = sched_getaffinity(0, sizeof(allowed), &allowed);
++			assert (result==0);
++			int allowed_count = 0;
++			for (int cpu=0; cpu<CPU_SETSIZE; cpu++) {
++				if (CPU_ISSET(cpu, &allowed))
++					allowed_count++;
++			}
++			assert (allowed_count>0);
++			int ordinal = (idx+offset)%allowed_count;
++			int selected_cpu = -1;
++			for (int cpu=0; cpu<CPU_SETSIZE; cpu++) {
++				if (CPU_ISSET(cpu, &allowed) && ordinal-- == 0) {
++					selected_cpu = cpu;
++					break;
++				}
++			}
++			assert (selected_cpu>=0);
+ 			cpu_set_t  mask;
+ 			CPU_ZERO(&mask);
+-			CPU_SET(idx+offset, &mask);
+-			int result = sched_setaffinity(0, sizeof(mask), &mask);
++			CPU_SET(selected_cpu, &mask);
++			result = sched_setaffinity(0, sizeof(mask), &mask);
+ 			assert (result==0);
+ 			affinity_set[idx] = true;
+ 		}
+@@ -65,4 +86,4 @@
+ 			break;
+ 	}
+ 
+-}
+\ No newline at end of file
++}
+--- a/src/scheduler/scheduler_eval.cpp
++++ b/src/scheduler/scheduler_eval.cpp
+@@ -17,7 +17,7 @@
+ bool** client_starts_set;
+ vector<vector<float>> client_durations;
+ 
+-int max_sms = 132; // h100
++int max_sms = 0;
+ queue<struct func_record>** client_buffers;
+ pthread_mutex_t** client_mutexes;
+ queue<struct func_record>** buffers;
+@@ -45,6 +45,21 @@
+ bool* stops;
+ bool* stop_ack;
+ 
++unsigned long long costm_scheduler_dequeue_count = 0;
++unsigned long long costm_scheduler_launch_count = 0;
++unsigned long long costm_scheduler_compute_count = 0;
++
++#define COSTM_RESOLVE_REQUIRED(type, variable, symbol_name, error_code) \
++	dlerror(); \
++	type variable = reinterpret_cast<type>(dlsym(klib, symbol_name)); \
++	do { \
++		const char* costm_dlsym_error = dlerror(); \
++		if (costm_dlsym_error != NULL || variable == NULL) { \
++			fprintf(stderr, "Error: required capture symbol %s is unavailable: %s\n", symbol_name, costm_dlsym_error == NULL ? "null symbol" : costm_dlsym_error); \
++			return error_code; \
++		} \
++	} while (0)
++
+ 
+ void Scheduler::profile_reset(int num_clients) {
+ 
+@@ -200,7 +214,7 @@
+ 
+ 
+ 	int end = start + num_clients; // start+1+num_clients-1
+-	for (int t=start+1; t<end; t++) {
++	for (int t=start+1; num_clients > 1 && t<end; t++) {
+ 		int i = t%(num_clients-1);
+ 		if (frecords[i] != NULL) {
+ 			bool schedule = true;
+@@ -244,6 +258,8 @@
+ 	bool started = false;
+  	std::chrono::time_point<std::chrono::system_clock> start_time;
+ 	auto start_total = std::chrono::high_resolution_clock::now();
++	auto costm_last_progress = std::chrono::steady_clock::now();
++	unsigned long long costm_last_launch = __atomic_load_n(&costm_scheduler_launch_count, __ATOMIC_RELAXED);
+ 
+ 	vector<bool> total_client_set(num_clients, false);
+ 	vector<int> profiles(num_clients, -1);
+@@ -316,7 +332,7 @@
+ 			}
+ 			//start = -1;
+ 			int end = start + num_clients; // start+1+num_clients-1
+-			for (int t=start+1; t<end; t++) {
++			for (int t=start+1; num_clients > 1 && t<end; t++) {
+ 				// Do round-robin for the BE clients
+ 				int j = t % (num_clients-1);
+ 				if (frecords[j] != NULL) { // low priority
+@@ -372,6 +388,36 @@
+ 			}
+ 		}
+ 
++		unsigned long long costm_current_launch = __atomic_load_n(&costm_scheduler_launch_count, __ATOMIC_RELAXED);
++		if (costm_current_launch != costm_last_launch) {
++			costm_last_launch = costm_current_launch;
++			costm_last_progress = std::chrono::steady_clock::now();
++		}
++		else {
++			bool costm_pending = false;
++			for (int i=0; i<num_clients; i++) {
++				if (!locked[i])
++					pthread_mutex_lock(client_mutexes[i]);
++				costm_pending = costm_pending || !client_buffers[i]->empty() || seen[i] != 0 || locked[i];
++				if (!locked[i])
++					pthread_mutex_unlock(client_mutexes[i]);
++			}
++			if (!costm_pending) {
++				costm_last_progress = std::chrono::steady_clock::now();
++			}
++			else if (std::chrono::duration_cast<std::chrono::seconds>(
++				std::chrono::steady_clock::now() - costm_last_progress).count() >= 5) {
++				fprintf(stderr, "CoSTM Orion scheduler stalled: launches=%llu clients=%d\n", costm_current_launch, num_clients);
++			for (int i=0; i<num_clients; i++) {
++				fprintf(stderr, "CoSTM client=%d queue=%zu captured_compute=%d seen=%d current_iter=%d max_iters=%d kernels=%d locked=%d\n",
++					i, client_buffers[i]->size(), fidx[i], seen[i], num_client_cur_iters[i],
++					num_client_max_iters[i], num_client_kernels[i], locked[i]);
++			}
++			fflush(stderr);
++			abort();
++			}
++		}
++
+ 		int finished = 0;
+ 		for (int i=0; i<num_clients; i++) {
+ 			//printf("Client %d, seen is %d, all is %d\n", i, seen[i], num_client_kernels[i]);
+@@ -487,6 +534,46 @@
+ 
+ extern "C" {
+ 
++	int costm_orion_counter_version() {
++		return 2;
++	}
++
++	unsigned long long costm_orion_get_enqueue_count() {
++		if (klib == NULL)
++			return 0;
++		void* symbol = dlsym(klib, "costm_capture_get_enqueue_count");
++		if (symbol == NULL)
++			return 0;
++		typedef unsigned long long (*counter_getter_t)();
++		return ((counter_getter_t)symbol)();
++	}
++
++	unsigned long long costm_orion_get_dequeue_count() {
++		return __atomic_load_n(&costm_scheduler_dequeue_count, __ATOMIC_RELAXED);
++	}
++
++	unsigned long long costm_orion_get_launch_count() {
++		return __atomic_load_n(&costm_scheduler_launch_count, __ATOMIC_RELAXED);
++	}
++
++	unsigned long long costm_orion_get_compute_count() {
++		return __atomic_load_n(&costm_scheduler_compute_count, __ATOMIC_RELAXED);
++	}
++
++	int costm_orion_reset_counters() {
++		__atomic_store_n(&costm_scheduler_dequeue_count, 0, __ATOMIC_RELAXED);
++		__atomic_store_n(&costm_scheduler_launch_count, 0, __ATOMIC_RELAXED);
++		__atomic_store_n(&costm_scheduler_compute_count, 0, __ATOMIC_RELAXED);
++		if (klib != NULL) {
++			void* symbol = dlsym(klib, "costm_capture_reset_counters");
++			if (symbol == NULL)
++				return 1;
++			typedef void (*counter_reset_t)();
++			((counter_reset_t)symbol)();
++		}
++		return 0;
++	}
++
+ 	Scheduler* sched_init() {
+ 
+ 		Scheduler* sched = new Scheduler();
+@@ -539,7 +610,7 @@
+ 
+ 	}
+ 
+-	void setup(
++	int setup(
+ 		Scheduler* scheduler,
+ 		int num_clients,
+ 		int* tids,
+@@ -551,16 +622,39 @@
+ 		bool reef,
+ 		bool sequential
+ 	) {
++		if (num_clients <= 0) {
++			fprintf(stderr, "Error: num_clients must be positive\n");
++			return 8;
++		}
+ 
+-		struct passwd *pw = getpwuid(getuid());
+-		char *homedir = pw->pw_dir;
+-		char* lib_path = "/orion/src/cuda_capture/libinttemp.so";
++		const char* lib_path = getenv("COSTM_ORION_CAPTURE_LIB");
++		if (lib_path == NULL || lib_path[0] == '\0') {
++			fprintf(stderr, "Error: COSTM_ORION_CAPTURE_LIB is required\n");
++			return 1;
++		}
+ 
+-		klib = dlopen(strcat(homedir, lib_path), RTLD_NOW | RTLD_GLOBAL);
++		klib = dlopen(lib_path, RTLD_NOW | RTLD_GLOBAL);
+ 
+ 		if (!klib) {
+ 			fprintf(stderr, "Error: %s\n", dlerror());
+-			return;
++			return 2;
++		}
++
++		int device = 0;
++		cudaError_t device_status = cudaGetDevice(&device);
++		if (device_status != cudaSuccess) {
++			fprintf(stderr, "Error: cudaGetDevice failed: %s\n", cudaGetErrorString(device_status));
++			return 3;
++		}
++		device_status = cudaDeviceGetAttribute(&max_sms, cudaDevAttrMultiProcessorCount, device);
++		if (device_status != cudaSuccess || max_sms <= 0) {
++			fprintf(stderr, "Error: effective SM query failed: %s\n", cudaGetErrorString(device_status));
++			return 4;
++		}
++		const char* expected_sm_text = getenv("COSTM_EXPECTED_SM_COUNT");
++		if (expected_sm_text != NULL && expected_sm_text[0] != '\0' && atoi(expected_sm_text) != max_sms) {
++			fprintf(stderr, "Error: effective SM mismatch: expected=%d actual=%d\n", atoi(expected_sm_text), max_sms);
++			return 5;
+ 		}
+ 
+ #ifdef SYS_gettid
+@@ -570,7 +664,7 @@
+ #endif
+ 
+ 		// 1. thread structures
+-		pid_t** thread_ids_all = (pid_t**)dlsym(klib, "thread_ids");
++		COSTM_RESOLVE_REQUIRED(pid_t**, thread_ids_all, "thread_ids", 9);
+ 		*thread_ids_all = (pid_t*)malloc((2*num_clients+1)*sizeof(pid_t)); // 2*N threads + scheduler
+ 
+ 		for (int i=0; i<num_clients; i++)
+@@ -580,7 +674,7 @@
+ 			(*thread_ids_all)[i] = 0;
+ 		//printf("address is %p, %p\n", thread_ids_all, *thread_ids_all);
+ 
+-		int** num_total_clients = (int**)dlsym(klib, "num_total_clients");
++		COSTM_RESOLVE_REQUIRED(int**, num_total_clients, "num_total_clients", 10);
+ 		*num_total_clients = (int*)malloc(sizeof(int));
+ 		**num_total_clients = num_clients;
+ 
+@@ -599,10 +693,15 @@
+ 			max_sms_clients.push_back(max_sm_used);
+ 			printf("----------- SIZE: %d\n", op_info_vector[i].size());
+ 			is_train.push_back(train[i]);
++			if ((int)op_info_vector[i].size() != num_kernels[i] + 1) {
++				fprintf(stderr, "Error: profile row contract mismatch for client %d: schedulable=%d rows=%zu expected_terminal_offset=1\n", i, num_kernels[i], op_info_vector[i].size());
++				return 6;
++			}
++			printf("CoSTM profile contract client=%d rows=%zu schedulable=%d terminal_offset=1\n", i, op_info_vector[i].size(), num_kernels[i]);
+ 		}
+ 
+ 		// 3. indexes
+-		int** fidx_ptr = (int**)dlsym(klib, "func_indexes");
++		COSTM_RESOLVE_REQUIRED(int**, fidx_ptr, "func_indexes", 11);
+ 		*fidx_ptr = (int*)calloc(num_clients, sizeof(int));
+ 		fidx = *fidx_ptr;
+ 
+@@ -621,7 +720,7 @@
+ 		}
+ 
+ 		// 4. communication queues + locks
+-		queue<func_record>*** buffers_ptr = (queue<func_record>***)dlsym(klib, "kqueues");
++		COSTM_RESOLVE_REQUIRED(queue<func_record>***, buffers_ptr, "kqueues", 12);
+ 		*buffers_ptr = (queue<func_record>**)malloc(num_clients*sizeof(queue<func_record>*));
+ 		queue<func_record>** buffers = *buffers_ptr;
+ 		for (int i=0; i<num_clients; i++) {
+@@ -629,40 +728,45 @@
+ 			printf("size is %d\n", buffers[i]->size());
+ 		}
+ 
+-		pthread_mutex_t*** client_mutexes_ptr = (pthread_mutex_t***)dlsym(klib, "mutexes");
++		COSTM_RESOLVE_REQUIRED(pthread_mutex_t***, client_mutexes_ptr, "mutexes", 13);
+ 		*client_mutexes_ptr = (pthread_mutex_t**)malloc(num_clients*sizeof(pthread_mutex_t*));
+ 		client_mutexes = *client_mutexes_ptr;
+ 		for (int i=0; i<num_clients; i++) {
+ 			client_mutexes[i] = new pthread_mutex_t(); //(pthread_mutex_t*)malloc(sizeof(pthread_mutex_t));
++			if (pthread_mutex_init(client_mutexes[i], NULL) != 0) {
++				fprintf(stderr, "Error: pthread_mutex_init failed for client %d\n", i);
++				return 7;
++			}
+ 		}
+ 		scheduler->profile_prep(buffers, num_clients, reef);
+ 
+ 		// 5. runtime control
+-		bool*** request_status_ptr = (bool***)dlsym(klib, "client_request_status");
++		COSTM_RESOLVE_REQUIRED(bool***, request_status_ptr, "client_request_status", 14);
+ 		*request_status_ptr = (bool**)malloc(num_clients*sizeof(bool*));
+ 		request_status = *request_status_ptr;
+ 
+-		bool* is_sequential = (bool*)dlsym(klib, "is_sequential");
++		COSTM_RESOLVE_REQUIRED(bool*, is_sequential, "is_sequential", 15);
+ 		*is_sequential = sequential;
+ 
+-		cudaStream_t*** client_sched_streams_ptr = (cudaStream_t***)dlsym(klib, "client_streams");
++		COSTM_RESOLVE_REQUIRED(cudaStream_t***, client_sched_streams_ptr, "client_streams", 16);
+ 		*client_sched_streams_ptr = sched_streams;
+ 
+ 		// check!
+-		bool** stops_ptr = (bool**)dlsym(klib, "client_stop");
++		COSTM_RESOLVE_REQUIRED(bool**, stops_ptr, "client_stop", 17);
+ 		*stops_ptr = (bool*)calloc(num_clients, sizeof(bool));
+ 		stops = *stops_ptr;
+ 
+-		bool** stop_ack_ptr = (bool**)dlsym(klib, "client_stop_ack");
++		COSTM_RESOLVE_REQUIRED(bool**, stop_ack_ptr, "client_stop_ack", 18);
+ 		*stop_ack_ptr = (bool*)calloc(num_clients, sizeof(bool));
+ 		stop_ack = *stop_ack_ptr;
+ 
+-		bool** affinity_set_ptr = (bool**)dlsym(klib, "affinity_set");
++		COSTM_RESOLVE_REQUIRED(bool**, affinity_set_ptr, "affinity_set", 19);
+ 		(*affinity_set_ptr) = (bool*)calloc(num_clients+1, sizeof(bool));
+ 
+ 		for (int i=0; i<num_clients; i++) {
+ 			request_status[i] = (bool*)calloc(num_client_max_iters[i], sizeof(bool));
+ 		}
++		return 0;
+ 
+ 	}
+ 
+@@ -680,4 +784,4 @@
+ 		scheduler->profile_reset(num_clients);
+ 		return NULL;
+ 	}
+-}
+\ No newline at end of file
++}
+--- a/src/scheduler/utils_sched.cpp
++++ b/src/scheduler/utils_sched.cpp
+@@ -1,5 +1,9 @@
+ #include "utils_sched.h"
+ 
++extern unsigned long long costm_scheduler_dequeue_count;
++extern unsigned long long costm_scheduler_launch_count;
++extern unsigned long long costm_scheduler_compute_count;
++
+ cudaError_t (*kernel_function)(const void* func, dim3 gridDim, dim3 blockDim, void** args, size_t sharedMem, cudaStream_t stream);
+ cudaError_t (*memcpy_function)(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind);
+ cudaError_t (*memcpy_async_function)(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind, cudaStream_t stream);
+@@ -115,6 +119,7 @@
+ void pop_from_queue(queue<struct func_record>* client_queue, pthread_mutex_t* client_mutex, int idx) {
+ 	pthread_mutex_lock(client_mutex);
+ 	client_queue->pop();
++	__atomic_add_fetch(&costm_scheduler_dequeue_count, 1, __ATOMIC_RELAXED);
+ 	pthread_mutex_unlock(client_mutex);
+ }
+ 
+@@ -230,11 +235,11 @@
+ 
+ 	// CUBLAS sgemm strided
+ 	*(void **)(&cublas_sgemm_strided_function) = dlsym(RTLD_DEFAULT, "cublasSgemmStridedBatched");
+-	assert(&cublas_sgemm_strided_function != NULL);
++	assert(cublas_sgemm_strided_function != NULL);
+ 
+ 	// CUBLAS matmul
+ 	*(void **)(&cublas_lt_matmul_func) = dlsym(RTLD_DEFAULT, "cublasLtMatmul");
+-	assert(&cublas_lt_matmul_func != NULL);
++	assert(cublas_lt_matmul_func != NULL);
+ }
+ 
+ void schedule_kernel(struct func_record frecord, cudaStream_t* sched_stream, int idx, cudaEvent_t* event, int* seen, int* event_ids, int evid) {
+@@ -564,7 +569,11 @@
+			abort();
+
+ 	}
++	if (frecord.type != MEMCPY_RECORD && frecord.type != MALLOC_RECORD &&
++		frecord.type != FREE_RECORD && frecord.type != MEMSET_RECORD)
++		__atomic_add_fetch(&costm_scheduler_compute_count, 1, __ATOMIC_RELAXED);
+ 	//DEBUG_PRINT("Return from schedule, seen[%d] is %d!\n", idx, seen[idx]);
+ 	CHECK_CUDA_ERROR(cudaEventRecord(*event, *sched_stream));
++	__atomic_add_fetch(&costm_scheduler_launch_count, 1, __ATOMIC_RELAXED);
+ 	//event_ids[evid] += 1;
+-}
+\ No newline at end of file
++}
+--- a/src/scheduler_frontend.py
++++ b/src/scheduler_frontend.py
+@@ -4,16 +4,184 @@
+ import numpy as np
+ import os
+ import time
++import json
++
++_COSTM_CONTEXT_AUDIT_HANDLES = []
++
++
++def _runtime_checkpoint(name):
++    audit_path = os.environ.get("COSTM_CONTEXT_AUDIT_LIB")
++    if not audit_path:
++        return None
++    audit = ctypes.CDLL(audit_path)
++    _COSTM_CONTEXT_AUDIT_HANDLES.append(audit)
++    audit.costm_context_checkpoint.argtypes = [
++        POINTER(c_ulonglong),
++        POINTER(c_int),
++        POINTER(c_int),
++        POINTER(c_int),
++        POINTER(c_int),
++        POINTER(c_char),
++        c_size_t,
++    ]
++    audit.costm_context_checkpoint.restype = c_int
++    context_handle = c_ulonglong()
++    actual_sm = c_int()
++    device = c_int()
++    pid = c_int()
++    tid = c_int()
++    error = create_string_buffer(512)
++    rc = audit.costm_context_checkpoint(
++        byref(context_handle),
++        byref(actual_sm),
++        byref(device),
++        byref(pid),
++        byref(tid),
++        error,
++        len(error),
++    )
++    if rc != 0:
++        raise RuntimeError(
++            f"context checkpoint {name} failed with rc={rc}: "
++            f"{error.value.decode('utf-8', errors='replace')}"
++        )
++    checkpoint = {
++        "name": name,
++        "monotonic_ns": time.monotonic_ns(),
++        "context_handle": f"0x{context_handle.value:x}",
++        "actual_sm": actual_sm.value,
++        "device": device.value,
++        "pid": pid.value,
++        "tid": tid.value,
++    }
++    result_dir = os.environ.get("COSTM_RESULT_DIR")
++    if not result_dir:
++        raise RuntimeError("COSTM_RESULT_DIR is required")
++    with open(os.path.join(result_dir, "context_checkpoints.jsonl"), "a") as handle:
++        handle.write(json.dumps(checkpoint, sort_keys=True) + "\n")
++    return checkpoint
++
++
++def _control_event(payload):
++    descriptor_text = os.environ.get("COSTM_CONTROL_FD")
++    if descriptor_text is None:
++        return None
++    descriptor = int(descriptor_text)
++    os.write(descriptor, (json.dumps(payload, sort_keys=True) + "\n").encode("utf-8"))
++    data = bytearray()
++    while not data.endswith(b"\n"):
++        chunk = os.read(descriptor, 1)
++        if not chunk:
++            raise RuntimeError("CoSTM control channel closed before activation")
++        data.extend(chunk)
++        if len(data) > 65536:
++            raise RuntimeError("CoSTM control command is too large")
++    command = json.loads(data.decode("utf-8"))
++    if command.get("cmd") != "activate":
++        raise RuntimeError(f"expected activate command, received: {command}")
++    from costm.runtime.phase_control import activate as activate_phase
++    activate_phase(command)
++    os.write(
++        descriptor,
++        (json.dumps({"event": "activated", "command": command}, sort_keys=True) + "\n").encode("utf-8"),
++    )
++    if "epoch_ns" in command:
++        import threading
++
++        def listen():
++            while True:
++                data = bytearray()
++                while not data.endswith(b"\n"):
++                    chunk = os.read(descriptor, 1)
++                    if not chunk:
++                        return
++                    data.extend(chunk)
++                next_command = json.loads(data.decode("utf-8"))
++                if next_command.get("cmd") != "activate":
++                    raise RuntimeError(f"expected activate command, received: {next_command}")
++                activate_phase(next_command)
++                os.write(
++                    descriptor,
++                    (json.dumps({"event": "activated", "command": next_command}, sort_keys=True) + "\n").encode("utf-8"),
++                )
++
++        threading.Thread(target=listen, name="costm-phase-control", daemon=True).start()
++    return command
+ 
+ class PyScheduler:
+ 
+     def __init__(self, sched_lib, num_clients):
+ 
++        sched_lib.sched_init.argtypes = []
++        sched_lib.sched_init.restype = c_void_p
++        sched_lib.setup.argtypes = [
++            c_void_p,
++            c_int,
++            POINTER(c_int),
++            POINTER(c_char_p),
++            POINTER(c_char_p),
++            POINTER(c_int),
++            POINTER(c_int),
++            POINTER(c_bool),
++            c_bool,
++            c_bool,
++        ]
++        sched_lib.setup.restype = c_int
++        sched_lib.setup_change.argtypes = [c_void_p, c_int, c_char_p, c_int]
++        sched_lib.setup_change.restype = None
++        sched_lib.schedule.argtypes = [
++            c_void_p,
++            c_int,
++            c_bool,
++            c_int,
++            c_bool,
++            c_int,
++            c_bool,
++            c_bool,
++            c_int,
++            c_int,
++            c_int,
++        ]
++        sched_lib.schedule.restype = c_void_p
++        sched_lib.reset.argtypes = [c_void_p, c_int]
++        sched_lib.reset.restype = c_void_p
++        sched_lib.costm_orion_counter_version.argtypes = []
++        sched_lib.costm_orion_counter_version.restype = c_int
++        for name in (
++            "costm_orion_get_enqueue_count",
++            "costm_orion_get_dequeue_count",
++            "costm_orion_get_launch_count",
++            "costm_orion_get_compute_count",
++        ):
++            function = getattr(sched_lib, name)
++            function.argtypes = []
++            function.restype = c_ulonglong
++        sched_lib.costm_orion_reset_counters.argtypes = []
++        sched_lib.costm_orion_reset_counters.restype = c_int
+         torch.cuda.set_device(0)
+         self._scheduler = sched_lib.sched_init()
++        if not self._scheduler:
++            raise RuntimeError("sched_init returned a null pointer")
+         self._sched_lib = sched_lib
+         self._num_clients = num_clients
+ 
++    def counters(self):
++        return {
++            "version": self._sched_lib.costm_orion_counter_version(),
++            "enqueue": self._sched_lib.costm_orion_get_enqueue_count(),
++            "dequeue": self._sched_lib.costm_orion_get_dequeue_count(),
++            "launch": self._sched_lib.costm_orion_get_launch_count(),
++            "compute": self._sched_lib.costm_orion_get_compute_count(),
++        }
++
++    def reset_counters(self):
++        rc = self._sched_lib.costm_orion_reset_counters()
++        if rc != 0:
++            raise RuntimeError(f"Orion counter reset failed with rc={rc}")
++        counters = self.counters()
++        if any(counters[name] != 0 for name in ("enqueue", "dequeue", "launch", "compute")):
++            raise RuntimeError(f"Orion counters are nonzero after reset: {counters}")
++
+     def run_scheduler(
+         self,
+         barriers,
+@@ -53,11 +185,12 @@
+         train_ar = BoolAr(*train)
+ 
+         print(train)
+-        self._sched_lib.argtypes = [c_void_p, c_int, POINTER(c_int), POINTER(c_char_p), POINTER(c_char_p), POINTER(c_int), POINTER(c_bool)]
+-
+         print(model_names, lib_names, tids)
+ 
+-        self._sched_lib.setup(self._scheduler, self._num_clients, tids_ar, model_names_ctypes_ar, lib_names_ar, num_kernels_ar, num_iters_ar, train_ar, reef, sequential)
++        setup_rc = self._sched_lib.setup(self._scheduler, self._num_clients, tids_ar, model_names_ctypes_ar, lib_names_ar, num_kernels_ar, num_iters_ar, train_ar, reef, sequential)
++        if setup_rc != 0:
++            raise RuntimeError(f"Orion scheduler setup failed with rc={setup_rc}")
++        _runtime_checkpoint("after_setup")
+ 
+         num_clients = len(tids)
+         print(f"Num clients is {num_clients}")
+@@ -85,6 +226,15 @@
+                 self._sched_lib.schedule(self._scheduler, num_clients, True, 0, True, 10, reef, sequential, reef_depth, hp_limit, update_start)
+                 torch.cuda.synchronize()
+                 barriers[0].wait()
++                self.reset_counters()
++                checkpoint = _runtime_checkpoint("after_warmup")
++                _control_event({
++                    "event": "ready",
++                    "checkpoint": checkpoint,
++                    "pid": os.getpid(),
++                    "num_clients": num_clients,
++                })
++                barriers[0].wait()
+                 print(f"Warmup done, starting eval")
+ 
+                 start = time.time()
+@@ -92,6 +233,7 @@
+                 self._sched_lib.schedule(self._scheduler, num_clients, True, 0, False, 0, reef, sequential, reef_depth, hp_limit, update_start)
+                 barriers[0].wait()
+                 torch.cuda.synchronize()
++                _runtime_checkpoint("after_measurement")
+                 print(f"Total time is {time.time()-start}")
+ 
+         else:
+--- a/benchmarking/benchmark_suite/train_imagenet.py
++++ b/benchmarking/benchmark_suite/train_imagenet.py
+@@ -19,6 +19,8 @@
+ import json
+ from ctypes import *
+ 
++from costm.runtime.orion_duration import run_duration_inference
++
+ def seed_everything(seed: int):
+     import random, os
+     import numpy as np
+@@ -90,6 +92,8 @@
+     backend_lib.get_stream_ptr.restype = c_void_p
+     backend_lib.costm_capture_set_bypass.argtypes = [c_bool]
+     backend_lib.costm_capture_set_bypass.restype = None
++    backend_lib.costm_capture_finish_client.argtypes = []
++    backend_lib.costm_capture_finish_client.restype = None
+     if rps > 0 and input_file=='':
+         if uniform:
+             sleep_times = [1/rps]*num_iters
+@@ -132,6 +136,19 @@
+     gpu_data, gpu_target = batch[0].to(local_rank), batch[1].to(local_rank)
+     print("Enter loop!")
+ 
++    if os.environ.get("COSTM_ARRIVAL_MANIFEST") or os.environ.get("COSTM_PHASE_MANIFESTS_JSON"):
++        return run_duration_inference(
++            model=model,
++            gpu_data=gpu_data,
++            backend_lib=backend_lib,
++            barriers=barriers,
++            client_barrier=client_barrier,
++            tid=tid,
++            role=role,
++            batchsize=batchsize,
++            num_iters=num_iters,
++        )
++
+     #  open loop
+     next_startup = time.time()
+     open_loop = True
+--- a/src/cuda_capture/intercept_temp.cpp
++++ b/src/cuda_capture/intercept_temp.cpp
+@@ -141,6 +141,14 @@
+ 		costm_capture_bypass = enabled;
+ 	}
+ 
++	void costm_capture_finish_client() {
++		int idx = get_idx();
++		assert (idx >= 0);
++		pthread_mutex_lock(mutexes[idx]);
++		client_stop_ack[idx] = true;
++		pthread_mutex_unlock(mutexes[idx]);
++	}
++
+ 	void block(int it) {
+ 		int idx = get_idx();
+ 		assert (idx >= 0);
+--- a/src/scheduler/scheduler_eval.cpp
++++ b/src/scheduler/scheduler_eval.cpp
+@@ -489,16 +489,6 @@
+ 						float duration = std::chrono::duration_cast<std::chrono::milliseconds>(end_total - total_client_starts[i]).count();
+ 						duration /= 1000.0;
+ 						printf("Client %d, Total loop took %f sec\n", i, duration);
+-						if (i==num_clients-1) {
+-							for (int k=0; k<num_clients-1; k++) {
+-								printf("======= Client %d has done %d iterations\n", k, num_client_cur_iters[k]);
+-								if (!locked[k])
+-									pthread_mutex_lock(client_mutexes[k]);
+-								stops[k] = true;
+-								if (!locked[k])
+-									pthread_mutex_unlock(client_mutexes[k]);
+-							}
+-						}
+ 					}
+ 				}
+ 			}
+--- a/src/cuda_capture/intercept_temp.cpp
++++ b/src/cuda_capture/intercept_temp.cpp
+@@ -144,9 +144,7 @@
+ 	void costm_capture_finish_client() {
+ 		int idx = get_idx();
+ 		assert (idx >= 0);
+-		pthread_mutex_lock(mutexes[idx]);
+-		client_stop_ack[idx] = true;
+-		pthread_mutex_unlock(mutexes[idx]);
++		__atomic_store_n(&client_stop_ack[idx], true, __ATOMIC_RELEASE);
+ 	}
+ 
+ 	void block(int it) {
+--- a/src/scheduler/scheduler_eval.cpp
++++ b/src/scheduler/scheduler_eval.cpp
+@@ -414,7 +414,7 @@
+ 			if (
+ 				(num_client_cur_iters[i] == num_client_max_iters[i])
+ 				|| (warmup && (num_client_cur_iters[i]==warmup_iters))
+-				|| (stop_ack[i] == true)
++				|| __atomic_load_n(&stop_ack[i], __ATOMIC_ACQUIRE)
+ 			)
+ 				finished += 1;
+ 			else if (seen[i] == num_client_kernels[i]) {
+@@ -481,7 +481,7 @@
+ 				if (
+ 					(num_client_cur_iters[i] == num_client_max_iters[i])
+ 					|| (warmup && (num_client_cur_iters[i]==warmup_iters))
+-					|| (stop_ack[i] == true)
++					|| __atomic_load_n(&stop_ack[i], __ATOMIC_ACQUIRE)
+ 				) {
+ 					finished += 1;
+ 					if (!warmup) {
+--- a/benchmarking/benchmark_suite/train_imagenet.py
++++ b/benchmarking/benchmark_suite/train_imagenet.py
+@@ -76,0 +77 @@ def imagenet_loop(
++    model_id=None,
+@@ -118,0 +120,17 @@ def imagenet_loop(
++    if os.environ.get("COSTM_ARRIVAL_MANIFEST") or os.environ.get("COSTM_PHASE_MANIFESTS_JSON"):
++        if not model_id:
++            raise RuntimeError("duration workload requires model_id")
++        return run_duration_inference(
++            model=None,
++            gpu_data=None,
++            backend_lib=backend_lib,
++            barriers=barriers,
++            client_barrier=client_barrier,
++            tid=tid,
++            role=role,
++            batchsize=batchsize,
++            num_iters=num_iters,
++            device=local_rank,
++            model_id=model_id,
++        )
++
+@@ -139,13 +157,0 @@ def imagenet_loop(
+-    if os.environ.get("COSTM_ARRIVAL_MANIFEST") or os.environ.get("COSTM_PHASE_MANIFESTS_JSON"):
+-        return run_duration_inference(
+-            model=model,
+-            gpu_data=gpu_data,
+-            backend_lib=backend_lib,
+-            barriers=barriers,
+-            client_barrier=client_barrier,
+-            tid=tid,
+-            role=role,
+-            batchsize=batchsize,
+-            num_iters=num_iters,
+-        )
+-
+--- a/src/cuda_capture/intercept_temp.cpp
++++ b/src/cuda_capture/intercept_temp.cpp
+@@ -453,1 +453,59 @@
++#if CUDART_VERSION >= 11060
++using CoSTMCudaLaunchConfig = cudaLaunchConfig_t;
++#else
++struct CoSTMCudaLaunchConfig {
++	dim3 gridDim;
++	dim3 blockDim;
++	size_t dynamicSmemBytes;
++	cudaStream_t stream;
++	void* attrs;
++	unsigned int numAttrs;
++};
++#endif
++
++extern "C" cudaError_t cudaLaunchKernelExC(const CoSTMCudaLaunchConfig* config, const void* func, void** args) {
++	static cudaError_t (*kernel_ex_func)(const CoSTMCudaLaunchConfig*, const void*, void**) = NULL;
++	int idx = get_idx();
++	assert(idx >= 0);
++
++	if (kernel_ex_func == NULL) {
++		*(void **)(&kernel_ex_func) = dlsym(RTLD_NEXT, "cudaLaunchKernelExC");
++		assert(kernel_ex_func != NULL);
++	}
++	if (config == NULL) {
++		return cudaErrorInvalidValue;
++	}
++
++	if (idx < *num_total_clients) {
++		if (config->numAttrs != 0) {
++			fprintf(stderr, "CoSTM cannot replay cudaLaunchKernelExC attributes on this runtime\n");
++			abort();
++		}
++		kernel_record record = {
++			func,
++			config->gridDim,
++			config->blockDim,
++			args,
++			config->dynamicSmemBytes,
++			config->stream,
++			false,
++			0
++		};
++		union func_data data;
++		data.krecord = record;
++		func_record queued = {KERNEL_RECORD, data};
++
++		pthread_mutex_lock(mutexes[idx]);
++		kqueues[idx]->push(queued);
++		__atomic_add_fetch(&costm_capture_enqueue_count, 1, __ATOMIC_RELAXED);
++		func_indexes[idx] += 1;
++		pthread_mutex_unlock(mutexes[idx]);
++		block(idx, mutexes, kqueues);
++		return cudaSuccess;
++	}
++
++	return (*kernel_ex_func)(config, func, args);
++}
++
++
+ cudaError_t cudaLaunchKernel ( const void* func, dim3 gridDim, dim3 blockDim, void** args, size_t sharedMem, cudaStream_t stream ) {
+--- a/src/scheduler/scheduler_eval.cpp
++++ b/src/scheduler/scheduler_eval.cpp
+@@ -48,6 +48,45 @@
+ unsigned long long costm_scheduler_dequeue_count = 0;
+ unsigned long long costm_scheduler_launch_count = 0;
+ unsigned long long costm_scheduler_compute_count = 0;
++vector<unsigned long long> costm_scheduler_decision_samples_ns;
++vector<unsigned long long> costm_scheduler_activation_samples_ns;
++
++namespace {
++
++unsigned long long costm_decision_begin_ns = 0;
++bool costm_decision_recorded = false;
++bool costm_activation_pending = false;
++
++unsigned long long CostmSteadyNowNs() {
++	return static_cast<unsigned long long>(
++		std::chrono::duration_cast<std::chrono::nanoseconds>(
++			std::chrono::steady_clock::now().time_since_epoch()).count());
++}
++
++}  // namespace
++
++void costm_orion_begin_decision_sample() {
++	costm_decision_begin_ns = CostmSteadyNowNs();
++	costm_decision_recorded = false;
++	costm_activation_pending = false;
++}
++
++void costm_orion_record_compute_dispatch_begin() {
++	if (costm_decision_begin_ns == 0 || costm_decision_recorded)
++		return;
++	const unsigned long long now_ns = CostmSteadyNowNs();
++	costm_scheduler_decision_samples_ns.push_back(now_ns - costm_decision_begin_ns);
++	costm_decision_recorded = true;
++	costm_activation_pending = true;
++}
++
++void costm_orion_record_compute_dispatch_end() {
++	if (!costm_activation_pending)
++		return;
++	const unsigned long long now_ns = CostmSteadyNowNs();
++	costm_scheduler_activation_samples_ns.push_back(now_ns - costm_decision_begin_ns);
++	costm_activation_pending = false;
++}
+ 
+ #define COSTM_RESOLVE_REQUIRED(type, variable, symbol_name, error_code) \
+ 	dlerror(); \
+@@ -287,6 +326,7 @@
+ 	}
+ 
+ 	while(1) {
++		costm_orion_begin_decision_sample();
+ 		vector<func_record*> frecords(num_clients, NULL);
+ 		size = 0;
+ 
+@@ -550,10 +590,34 @@
+ 		return __atomic_load_n(&costm_scheduler_compute_count, __ATOMIC_RELAXED);
+ 	}
+ 
++	unsigned long long costm_orion_get_scheduler_timing_count() {
++		return std::min(costm_scheduler_decision_samples_ns.size(),
++			costm_scheduler_activation_samples_ns.size());
++	}
++
++	unsigned long long costm_orion_get_scheduler_decision_ns(
++		unsigned long long index) {
++		if (index >= costm_orion_get_scheduler_timing_count())
++			return 0;
++		return costm_scheduler_decision_samples_ns[index];
++	}
++
++	unsigned long long costm_orion_get_scheduler_activation_ns(
++		unsigned long long index) {
++		if (index >= costm_orion_get_scheduler_timing_count())
++			return 0;
++		return costm_scheduler_activation_samples_ns[index];
++	}
++
+ 	int costm_orion_reset_counters() {
+ 		__atomic_store_n(&costm_scheduler_dequeue_count, 0, __ATOMIC_RELAXED);
+ 		__atomic_store_n(&costm_scheduler_launch_count, 0, __ATOMIC_RELAXED);
+ 		__atomic_store_n(&costm_scheduler_compute_count, 0, __ATOMIC_RELAXED);
++		costm_scheduler_decision_samples_ns.clear();
++		costm_scheduler_activation_samples_ns.clear();
++		costm_decision_begin_ns = 0;
++		costm_decision_recorded = false;
++		costm_activation_pending = false;
+ 		if (klib != NULL) {
+ 			void* symbol = dlsym(klib, "costm_capture_reset_counters");
+ 			if (symbol == NULL)
+--- a/src/scheduler/utils_sched.cpp
++++ b/src/scheduler/utils_sched.cpp
+@@ -3,6 +3,8 @@
+ extern unsigned long long costm_scheduler_dequeue_count;
+ extern unsigned long long costm_scheduler_launch_count;
+ extern unsigned long long costm_scheduler_compute_count;
++extern void costm_orion_record_compute_dispatch_begin();
++extern void costm_orion_record_compute_dispatch_end();
+ 
+ cudaError_t (*kernel_function)(const void* func, dim3 gridDim, dim3 blockDim, void** args, size_t sharedMem, cudaStream_t stream);
+ cudaError_t (*memcpy_function)(void* dst, const void* src, size_t count, enum cudaMemcpyKind kind);
+@@ -243,6 +245,11 @@
+ }
+ 
+ void schedule_kernel(struct func_record frecord, cudaStream_t* sched_stream, int idx, cudaEvent_t* event, int* seen, int* event_ids, int evid) {
++	const bool costm_compute =
++		frecord.type != MEMCPY_RECORD && frecord.type != MALLOC_RECORD &&
++		frecord.type != FREE_RECORD && frecord.type != MEMSET_RECORD;
++	if (costm_compute)
++		costm_orion_record_compute_dispatch_begin();
+ 
+ 	switch (frecord.type) {
+ 		case KERNEL_RECORD: {
+@@ -569,11 +576,12 @@
+ 			abort();
+ 
+ 	}
+-	if (frecord.type != MEMCPY_RECORD && frecord.type != MALLOC_RECORD &&
+-		frecord.type != FREE_RECORD && frecord.type != MEMSET_RECORD)
++	if (costm_compute)
+ 		__atomic_add_fetch(&costm_scheduler_compute_count, 1, __ATOMIC_RELAXED);
+ 	//DEBUG_PRINT("Return from schedule, seen[%d] is %d!\n", idx, seen[idx]);
+ 	CHECK_CUDA_ERROR(cudaEventRecord(*event, *sched_stream));
++	if (costm_compute)
++		costm_orion_record_compute_dispatch_end();
+ 	__atomic_add_fetch(&costm_scheduler_launch_count, 1, __ATOMIC_RELAXED);
+ 	//event_ids[evid] += 1;
+ }
+--- a/src/scheduler_frontend.py
++++ b/src/scheduler_frontend.py
+@@ -5,6 +5,7 @@
+ import os
+ import time
+ import json
++import csv
+ 
+ _COSTM_CONTEXT_AUDIT_HANDLES = []
+ 
+@@ -158,6 +159,15 @@
+             function.restype = c_ulonglong
+         sched_lib.costm_orion_reset_counters.argtypes = []
+         sched_lib.costm_orion_reset_counters.restype = c_int
++        sched_lib.costm_orion_get_scheduler_timing_count.argtypes = []
++        sched_lib.costm_orion_get_scheduler_timing_count.restype = c_ulonglong
++        for name in (
++            "costm_orion_get_scheduler_decision_ns",
++            "costm_orion_get_scheduler_activation_ns",
++        ):
++            function = getattr(sched_lib, name)
++            function.argtypes = [c_ulonglong]
++            function.restype = c_ulonglong
+         torch.cuda.set_device(0)
+         self._scheduler = sched_lib.sched_init()
+         if not self._scheduler:
+@@ -182,6 +192,44 @@
+         if any(counters[name] != 0 for name in ("enqueue", "dequeue", "launch", "compute")):
+             raise RuntimeError(f"Orion counters are nonzero after reset: {counters}")
+ 
++    def write_scheduler_timing(self, result_dir):
++        count = self._sched_lib.costm_orion_get_scheduler_timing_count()
++        if count <= 0:
++            raise RuntimeError("Orion scheduler timing samples are empty")
++        decisions = []
++        activations = []
++        path = os.path.join(result_dir, "orion_scheduler_timing.csv")
++        with open(path, "w", encoding="utf-8", newline="") as handle:
++            writer = csv.writer(handle)
++            writer.writerow(("sample_index", "decision_ns", "activation_ns"))
++            for index in range(count):
++                decision = self._sched_lib.costm_orion_get_scheduler_decision_ns(index)
++                activation = self._sched_lib.costm_orion_get_scheduler_activation_ns(index)
++                if decision <= 0 or activation < decision:
++                    raise RuntimeError(
++                        f"invalid Orion scheduler timing sample {index}: "
++                        f"decision={decision}, activation={activation}"
++                    )
++                decisions.append(decision)
++                activations.append(activation)
++                writer.writerow((index, decision, activation))
++
++        def percentile(values, quantile):
++            ordered = sorted(values)
++            rank = max(0, min(len(ordered) - 1, int(np.ceil(quantile * len(ordered))) - 1))
++            return ordered[rank]
++
++        return {
++            "scope": "post_warmup_measurement",
++            "samples": count,
++            "decision_ns_p50": percentile(decisions, 0.50),
++            "decision_ns_p95": percentile(decisions, 0.95),
++            "decision_ns_max": max(decisions),
++            "activation_ns_p50": percentile(activations, 0.50),
++            "activation_ns_p95": percentile(activations, 0.95),
++            "activation_ns_max": max(activations),
++        }
++
+     def run_scheduler(
+         self,
+         barriers,
+--- a/benchmarking/launch_jobs.py
++++ b/benchmarking/launch_jobs.py
+@@ -130,7 +130,9 @@
+     sched_thread.join()
+     print("sched joined!")
+ 
++    scheduler_timing = py_scheduler.write_scheduler_timing(result_dir)
+     counters = py_scheduler.counters()
++    counters["scheduler_timing"] = scheduler_timing
+     counters["scope"] = "post_warmup_measurement"
+     counters["warmup_reset"] = True
+     with open(os.path.join(result_dir, "orion_counters.json"), "w") as handle:

@@ -1,0 +1,53 @@
+{
+  "compiler": {
+    "target": "cuda -arch=sm_70",
+    "tvm_version": "0.20.0"
+  },
+  "entries": [
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 0,
+      "symbol": "conv2d24",
+      "tuned": {
+        "path": "conv2d24/tuned.json",
+        "sha256": "7011200ab1f68d3f84c05a60bf1e8e5d4bd5dbaa7df6478edb818f5eb824b867"
+      },
+      "unscheduled": {
+        "path": "conv2d24/unscheduled.json",
+        "sha256": "5da5d0ce625541464b2f58605c5055419dd79a500f1b369d41fecde69c264528"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 1,
+      "symbol": "conv2d50",
+      "tuned": {
+        "path": "conv2d50/tuned.json",
+        "sha256": "ab8976c4de9b9d813d76b8e17b148fab1275b7736de9154c7e1fdfbfb6d3c7c3"
+      },
+      "unscheduled": {
+        "path": "conv2d50/unscheduled.json",
+        "sha256": "3190a3ed6e7a1748a943c923d8e16af6bb07d01afcb16156d61380598d224efd"
+      }
+    }
+  ],
+  "models": [
+    {
+      "architecture": "densenet121",
+      "batch": 4,
+      "detached_parameter_count": 367,
+      "dtype": "float32",
+      "id": "densenet121_bs4",
+      "input_shape": [
+        4,
+        3,
+        224,
+        224
+      ],
+      "onnx_sha256": "156aadaa1bba8e8d242d1e7c8a72bec1c83fe6c96ceabb266e721a66c95cd89f",
+      "weights_sha256": "e29cd9bd10f98f47dda342cbd6bddf27903d9a57944313642237d5113f1fe73d"
+    }
+  ],
+  "schedule_set_sha256": "034d7c17e1d8c784bea6be3e5992b8d4d709f5fb1702b79d7166a1dae3d9dc73",
+  "schema_version": 2
+}

@@ -1,0 +1,173 @@
+{
+  "models": [
+    {
+      "architecture": "mobilenet_v2",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "mobilenet_v2_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "resnet101",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "resnet101_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "resnet50",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "resnet50_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "efficientnet_b0",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "efficientnet_b0_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "densenet121",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "densenet121_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "squeezenet1_1",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "squeezenet1_1_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "shufflenet_v2_x1_0",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "shufflenet_v2_x1_0_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "bert_base_qa",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "bert_base_qa_bs4_seq384",
+      "inputs": [
+        {"dtype": "int64", "name": "input_ids", "shape": [4, 384]},
+        {"dtype": "int64", "name": "token_type_ids", "shape": [4, 384]},
+        {"dtype": "int64", "name": "attention_mask", "shape": [4, 384]}
+      ],
+      "outputs": [
+        {"dtype": "float32", "name": "start_logits", "shape": [4, 384]},
+        {"dtype": "float32", "name": "end_logits", "shape": [4, 384]}
+      ],
+      "seed": 1701
+    },
+    {
+      "architecture": "vgg16",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "vgg16_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1701
+    },
+    {
+      "architecture": "yolov5s",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "yolov5s_bs4_640",
+      "inputs": [{"dtype": "float32", "name": "images", "shape": [4, 3, 640, 640]}],
+      "outputs": [
+        {"dtype": "float32", "name": "predictions", "shape": [4, 25200, 85]},
+        {"dtype": "float32", "name": "p3", "shape": [4, 3, 80, 80, 85]},
+        {"dtype": "float32", "name": "p4", "shape": [4, 3, 40, 40, 85]},
+        {"dtype": "float32", "name": "p5", "shape": [4, 3, 20, 20, 85]}
+      ],
+      "seed": 1701
+    },
+    {
+      "architecture": "resnet18",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "resnet18_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1711
+    },
+    {
+      "architecture": "resnet34",
+      "batch": 4,
+      "dtype": "float32",
+      "id": "resnet34_bs4",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [4, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [4, 1000]}],
+      "seed": 1712
+    },
+    {
+      "architecture": "convnext_tiny",
+      "batch": 2,
+      "dtype": "float32",
+      "id": "convnext_tiny_bs2",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [2, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [2, 1000]}],
+      "seed": 1713
+    },
+    {
+      "architecture": "vit_b_16",
+      "batch": 1,
+      "dtype": "float32",
+      "id": "vit_b_16_bs1",
+      "inputs": [{"dtype": "float32", "name": "input", "shape": [1, 3, 224, 224]}],
+      "outputs": [{"dtype": "float32", "name": "logits", "shape": [1, 1000]}],
+      "seed": 1714
+    },
+    {
+      "architecture": "distilbert_qa",
+      "batch": 2,
+      "dtype": "float32",
+      "id": "distilbert_qa_bs2_seq256",
+      "inputs": [
+        {"dtype": "int64", "name": "input_ids", "shape": [2, 256]},
+        {"dtype": "int64", "name": "attention_mask", "shape": [2, 256]}
+      ],
+      "outputs": [
+        {"dtype": "float32", "name": "start_logits", "shape": [2, 256]},
+        {"dtype": "float32", "name": "end_logits", "shape": [2, 256]}
+      ],
+      "seed": 1715
+    },
+    {
+      "architecture": "roberta_base_qa",
+      "batch": 1,
+      "dtype": "float32",
+      "id": "roberta_base_qa_bs1_seq256",
+      "inputs": [
+        {"dtype": "int64", "name": "input_ids", "shape": [1, 256]},
+        {"dtype": "int64", "name": "attention_mask", "shape": [1, 256]}
+      ],
+      "outputs": [
+        {"dtype": "float32", "name": "start_logits", "shape": [1, 256]},
+        {"dtype": "float32", "name": "end_logits", "shape": [1, 256]}
+      ],
+      "seed": 1716
+    }
+  ],
+  "schema_version": 2
+}

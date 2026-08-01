@@ -1,0 +1,66 @@
+{
+  "compiler": {
+    "target": "cuda -arch=sm_70",
+    "tvm_version": "0.20.0"
+  },
+  "entries": [
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 0,
+      "symbol": "fused_conv2d5_add2_relu2",
+      "tuned": {
+        "path": "fused_conv2d5_add2_relu2/tuned.json",
+        "sha256": "048193481b52ee517d77e221f8272b7731e5cf8ad242cac9c515e6c0649ef767"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d5_add2_relu2/unscheduled.json",
+        "sha256": "b8840b90401f9e14dffd72d091571b853cded5c225c8ac6ce297c387a7a1cbde"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 1,
+      "symbol": "fused_conv2d7_add3_relu3",
+      "tuned": {
+        "path": "fused_conv2d7_add3_relu3/tuned.json",
+        "sha256": "47b8158b2279b7b54530038dd2d39d13257061b8e1a00d04eaf33a5534af9a34"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d7_add3_relu3/unscheduled.json",
+        "sha256": "483c4502bb88abe390a9a6710f506b7f47c7a9969a4d444ce0321a8783d803ea"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 2,
+      "symbol": "fused_conv2d8_add4_relu4",
+      "tuned": {
+        "path": "fused_conv2d8_add4_relu4/tuned.json",
+        "sha256": "36bc9199756165b72623be24ab7d9ebff80eb443981f5f7efbdfae2e71b53efd"
+      },
+      "unscheduled": {
+        "path": "fused_conv2d8_add4_relu4/unscheduled.json",
+        "sha256": "61b0a99cb39d7e290da3736c0b7ed2204623ed88a804bf19b87a27b0fe04a38a"
+      }
+    }
+  ],
+  "models": [
+    {
+      "architecture": "vgg16",
+      "batch": 4,
+      "detached_parameter_count": 32,
+      "dtype": "float32",
+      "id": "vgg16_bs4",
+      "input_shape": [
+        4,
+        3,
+        224,
+        224
+      ],
+      "onnx_sha256": "3214bbeacd76a03a4d72eae41d0dd3294e44953f761574d8b3fa179063cd6a07",
+      "weights_sha256": "c499f08419e53ac4a5b5c0abb3392e0a2cd8f0453efd619db740e116603e87a7"
+    }
+  ],
+  "schedule_set_sha256": "981c1f26949c65a14e1e79dc2bf14cf34aa3f00ba1aedcd163e614d05fc7256a",
+  "schema_version": 2
+}

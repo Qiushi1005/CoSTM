@@ -1,0 +1,10 @@
+torch==2.5.1
+torchvision==0.20.1
+transformers==4.46.3
+onnx==1.16.2
+onnxruntime==1.23.2
+numpy==2.2.6
+scipy==1.15.3
+pandas==2.3.3
+PyYAML==6.0.2
+yolov5==7.0.14

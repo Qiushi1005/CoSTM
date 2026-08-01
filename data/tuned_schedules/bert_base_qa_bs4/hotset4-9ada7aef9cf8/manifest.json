@@ -1,0 +1,77 @@
+{
+  "compiler": {
+    "target": "cuda -arch=sm_70",
+    "tvm_version": "0.20.0"
+  },
+  "entries": [
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 0,
+      "symbol": "fused_matmul_add2",
+      "tuned": {
+        "path": "fused_matmul_add2/tuned.json",
+        "sha256": "e02131f72d15b8534a3163d938f226e7058b7863e71b266db92462432b861eef"
+      },
+      "unscheduled": {
+        "path": "fused_matmul_add2/unscheduled.json",
+        "sha256": "6ebe3bb631581c07d7497f943fe756ddb75ef5ef6f075eb934dba3b3ffda56e9"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 1,
+      "symbol": "fused_matmul_add2_add",
+      "tuned": {
+        "path": "fused_matmul_add2_add/tuned.json",
+        "sha256": "4204afbfbc90cdb2f1b9ad40ee7823626e1d72153b099bcc101640bc9de5c858"
+      },
+      "unscheduled": {
+        "path": "fused_matmul_add2_add/unscheduled.json",
+        "sha256": "3210c56d4474227bd2e8fd05d78470adb0ab12e08a980b55371e4437e9053552"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 2,
+      "symbol": "fused_matmul3_add4_divide1_erf_add5_multiply1_multiply2",
+      "tuned": {
+        "path": "fused_matmul3_add4_divide1_erf_add5_multiply1_multiply2/tuned.json",
+        "sha256": "2d8e8378bc671ccd8c375276c23a24cdea2f7b2da6ef7d79e55814d61ca1ca31"
+      },
+      "unscheduled": {
+        "path": "fused_matmul3_add4_divide1_erf_add5_multiply1_multiply2/unscheduled.json",
+        "sha256": "73d96c468fdc2593147cf34da8d2427c39bf43a557b2d04985819bb1233b8dd5"
+      }
+    },
+    {
+      "importer_adds_tir_is_scheduled": true,
+      "stage": 3,
+      "symbol": "fused_matmul4_add2_add",
+      "tuned": {
+        "path": "fused_matmul4_add2_add/tuned.json",
+        "sha256": "5112967f4f7113a6fb8c867e9e8e1ab9401906fe485f80c4534077c95c0d9992"
+      },
+      "unscheduled": {
+        "path": "fused_matmul4_add2_add/unscheduled.json",
+        "sha256": "3582aef47cf233eb0800ef24831ea998e307e104fd5fae1ad360928f4e773a13"
+      }
+    }
+  ],
+  "models": [
+    {
+      "architecture": "bert_base_qa",
+      "batch": 4,
+      "detached_parameter_count": 199,
+      "dtype": "float32",
+      "id": "bert_base_qa_bs4_seq384",
+      "input_shape": [
+        4,
+        384
+      ],
+      "onnx_sha256": "28fba817d842f52b10ad886c61a0ec49a76ec1711df36d6d1e355e93e3c1f524",
+      "weights_sha256": "6f13659b9991d7e21b149e8f1f847a534804dbc7d6950896132f6eb674c8bf71"
+    }
+  ],
+  "schedule_set_sha256": "9ada7aef9cf86c74c3f5d96fc80bfffee963f4518fc23549c604a2ac1c49f118",
+  "schema_version": 2
+}
